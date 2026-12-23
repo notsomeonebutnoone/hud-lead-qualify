@@ -30,7 +30,7 @@ tasks.py:
     tasks = [add_task(a=i, b=i) for i in range(4)]
 
     hud eval tasks.py noop --all -y
-    -> Runs: 4, Errors: 3 (each: "error while attempting to bind on address ('127.0.0.1', 8040): address already in use")
+    -> Runs: 4, Errors: 2 or 3 depending on timing, each "address already in use" on 127.0.0.1:8040
 
 Same result on 0.6.27 from PyPI and on main at f3d6da3.
 
