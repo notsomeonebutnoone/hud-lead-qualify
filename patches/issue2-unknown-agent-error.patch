@@ -1,0 +1,51 @@
+From 25a92b89a9aeb09f4319d6a4b1456d191af9740c Mon Sep 17 00:00:00 2001
+From: Chirag Venkatesh <chirag42012@gmail.com>
+Date: Wed, 23 Dec 2026 17:29:06 +0000
+Subject: [PATCH] fix(cli): name an unknown agent instead of asking for
+ HUD_API_KEY
+
+---
+ hud/cli/eval.py        | 8 ++++++++
+ tests/cli/test_eval.py | 7 +++++++
+ 2 files changed, 15 insertions(+)
+
+diff --git a/hud/cli/eval.py b/hud/cli/eval.py
+index 7091b4d..3446c13 100644
+--- a/hud/cli/eval.py
++++ b/hud/cli/eval.py
+@@ -220,6 +220,14 @@ def eval_command(
+     if agent in {member.value for member in AgentType}:
+         overrides["agent_type"] = AgentType(agent)
+     elif agent is not None:
++        if PlatformClient.from_settings().api_key is None:
++            raise CliError(
++                "usage",
++                f"{agent!r} isn't an agent type ({', '.join(_RUNNABLE_AGENTS)}); other names "
++                "are looked up as HUD gateway models, which needs HUD_API_KEY.",
++                input={"agent": agent},
++                suggestion="Run 'hud set HUD_API_KEY=your-key-here' to use a gateway model.",
++            )
+         entry = resolve_gateway_model(agent)
+         overrides["agent_type"] = AgentType(entry.sdk_agent_type)
+         overrides.setdefault("model", entry.model_name)
+diff --git a/tests/cli/test_eval.py b/tests/cli/test_eval.py
+index cbffd4d..e78b2d2 100644
+--- a/tests/cli/test_eval.py
++++ b/tests/cli/test_eval.py
+@@ -481,6 +481,13 @@ def test_the_noop_agent_runs_signed_out_and_its_task_is_graded_on_no_answer(
+     assert (document["run_count"], document["mean_reward"], document["error_count"]) == (1, 1.0, 0)
+ 
+ 
++def test_an_unknown_agent_without_a_key_is_named_as_unknown(hud: Hud, tasks: Path) -> None:
++    result = hud("eval", "tasks.py", "claud_cli", "--yes", "--json")
++
++    assert (result.exit_code, result.json["error"]) == (2, "usage"), result
++    assert "'claud_cli' isn't an agent type" in result.json["message"], result
++
++
+ def test_the_gemini_agent_type_is_refused_until_it_has_an_agent(
+     hud: Hud, pi: clis.Stub, tasks: Path
+ ) -> None:
+-- 
+2.43.0
+

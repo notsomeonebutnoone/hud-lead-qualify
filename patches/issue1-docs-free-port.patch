@@ -1,0 +1,74 @@
+From 0637b3f7fff5b0fbf3f439c4ab14918dbedb55fd Mon Sep 17 00:00:00 2001
+From: Chirag Venkatesh <chirag42012@gmail.com>
+Date: Wed, 23 Dec 2026 17:28:15 +0000
+Subject: [PATCH] docs: bind the MCP example to a free port so parallel local
+ rollouts don't collide
+
+---
+ docs/v6/guides/creating-an-environment.mdx | 11 +++++++----
+ docs/v6/reference/capabilities.mdx         | 10 ++++++++--
+ 2 files changed, 15 insertions(+), 6 deletions(-)
+
+diff --git a/docs/v6/guides/creating-an-environment.mdx b/docs/v6/guides/creating-an-environment.mdx
+index 596f608..72d0b9f 100644
+--- a/docs/v6/guides/creating-an-environment.mdx
++++ b/docs/v6/guides/creating-an-environment.mdx
+@@ -131,10 +131,13 @@ choice: an `@env.initialize` hook starts it, waits for it to bind, then publishe
+ ```python
+ @env.initialize
+ async def _start():
+-    asyncio.create_task(server.run_http_async(host="127.0.0.1", port=8040))   # 1. start the server
+-    await asyncio.sleep(0.2)                                                   # 2. let it bind
+-    env.add_capability(Capability.mcp(name="tools",                           # 3. publish its address
+-                                      url="http://127.0.0.1:8040/mcp"))
++    with socket.socket() as s:                                               # a free port: local
++        s.bind(("127.0.0.1", 0))                                             # rollouts run in
++        port = s.getsockname()[1]                                            # parallel on one host
++    asyncio.create_task(server.run_http_async(host="127.0.0.1", port=port))  # 1. start the server
++    await asyncio.sleep(0.2)                                                 # 2. let it bind
++    env.add_capability(Capability.mcp(name="tools",                         # 3. publish its address
++                                      url=f"http://127.0.0.1:{port}/mcp"))
+ ```
+ 
+ Other protocols - a browser over `cdp`, a full desktop over `rfb` - attach the same way.
+diff --git a/docs/v6/reference/capabilities.mdx b/docs/v6/reference/capabilities.mdx
+index 9fb48e5..6b71dd0 100644
+--- a/docs/v6/reference/capabilities.mdx
++++ b/docs/v6/reference/capabilities.mdx
+@@ -44,6 +44,8 @@ Every capability points at a daemon. A daemon that already exists (a managed ser
+ 
+ Bind every daemon to `127.0.0.1`: the environment exposes a single control port, and the HUD client transparently forwards a `127.0.0.1` capability through that port to the daemon inside. A capability already on a public address is used as-is.
+ 
++Pick a free port rather than a fixed one. `hud eval` runs each local rollout as its own environment process on the same host, up to `--max-concurrent` at once, so a hardcoded port lets only one of them bind.
++
+ ## Factories
+ 
+ ### `ssh` - a sandboxed shell
+@@ -83,6 +85,7 @@ Capability.mcp(*, name="tools", url, auth_token=None, transport=None)
+ <Accordion title="Example env.py">
+ ```python env.py
+ import asyncio
++import socket
+ 
+ from fastmcp import FastMCP
+ 
+@@ -103,11 +106,14 @@ _task: asyncio.Task | None = None
+ async def _up():
+     global _task
+     if _task is None:
++        with socket.socket() as s:  # a free port: hud eval runs rollouts in parallel on one host
++            s.bind(("127.0.0.1", 0))
++            port = s.getsockname()[1]
+         _task = asyncio.create_task(
+-            server.run_async(transport="http", host="127.0.0.1", port=8040)
++            server.run_async(transport="http", host="127.0.0.1", port=port)
+         )
+         await asyncio.sleep(1.0)
+-    env.add_capability(Capability.mcp(name="tools", url="http://127.0.0.1:8040/mcp"))
++        env.add_capability(Capability.mcp(name="tools", url=f"http://127.0.0.1:{port}/mcp"))
+ 
+ @env.shutdown
+ async def _down():
+-- 
+2.43.0
+
