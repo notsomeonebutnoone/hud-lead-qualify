@@ -22,8 +22,9 @@ missing key rather than the typo, so I went looking for a key problem. Same on 0
 
 Suggested fix: in eval_command, when the name isn't an AgentType and no key is set, raise
 "'claud_cli' isn't an agent type (claude, claude_cli, codex_cli, ...); other names are looked up
-as HUD gateway models, which needs HUD_API_KEY". If the gateway lookup runs and finds nothing,
-the same message with "no such model" helps too.
+as HUD gateway models, which needs HUD_API_KEY". With a key set, the existing "not found in the
+HUD gateway registry" message already covers it. I have the change and a regression test ready as
+a PR once this is labelled actionable.
 
 hud version
 0.6.27 (also reproduced on main, f3d6da3)

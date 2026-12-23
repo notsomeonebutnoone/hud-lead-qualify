@@ -6,23 +6,24 @@ import asyncio
 import socket
 
 import uvicorn
-
 from fastmcp import FastMCP
-from pydantic import BaseModel, Field
-
 from hud import Environment
 from hud.capabilities import Capability
 from hud.graders import SubScore, combine
+from pydantic import BaseModel, Field
+
 from rubric import DATA, ICP_TEXT, Disqualifier, NextAction, Tier, expected
 
 crm = FastMCP(name="crm")
-_calls: list[str] = []
+# Every CRM call as (tool, the lead id or domain it was about). A served env can host several
+# sessions at once, so grading reads only the calls made for its own lead since its own start.
+_calls: list[tuple[str, str]] = []
 
 
 @crm.tool
 def get_lead(lead_id: str) -> dict:
     """The inbound lead record: name, title, email, company domain, source and rep notes."""
-    _calls.append("get_lead")
+    _calls.append(("get_lead", lead_id))
     lead = DATA["leads"].get(lead_id)
     if lead is None:
         raise ValueError(f"no lead {lead_id!r}")
@@ -32,7 +33,7 @@ def get_lead(lead_id: str) -> dict:
 @crm.tool
 def get_company(domain: str) -> dict:
     """Firmographics for a company domain: industry, employees, region, CRM, competitor flag."""
-    _calls.append("get_company")
+    _calls.append(("get_company", domain))
     company = DATA["companies"].get(domain)
     if company is None:
         raise ValueError(f"no company {domain!r}")
@@ -42,14 +43,14 @@ def get_company(domain: str) -> dict:
 @crm.tool
 def get_signals(domain: str) -> list[dict]:
     """Recent buying signals (funding, hiring) for a company domain."""
-    _calls.append("get_signals")
+    _calls.append(("get_signals", domain))
     return DATA["signals"].get(domain, [])
 
 
 @crm.tool
 def is_customer(domain: str) -> bool:
     """Whether the company is already a paying customer."""
-    _calls.append("is_customer")
+    _calls.append(("is_customer", domain))
     return domain in DATA["customers"]
 
 
@@ -93,19 +94,19 @@ async def _down() -> None:
         _server = _uvicorn = None
 
 
-@env.task_teardown
-async def _reset() -> None:
-    _calls.clear()
-
-
 @env.template(id="qualify", returns=Qualification)
 async def qualify(lead_id: str):
     """Research one inbound lead with the CRM tools and return its tier and next action."""
+    if lead_id not in DATA["leads"]:
+        raise ValueError(f"no lead {lead_id!r}")
+    keys = {lead_id, DATA["leads"][lead_id]["domain"]}
+    start = len(_calls)
     answer = yield (
         f"{ICP_TEXT}\n\nQualify lead {lead_id}. Use the CRM tools, then answer with JSON "
         "matching the schema: tier, disqualifiers, next_action, summary."
     )
     want = expected(lead_id)
+    tools = [tool for tool, key in _calls[start:] if key in keys]
     got: Qualification | None = getattr(answer, "content", None)
     if not isinstance(got, Qualification):
         yield 0.0
@@ -117,11 +118,13 @@ async def qualify(lead_id: str):
             value=float(sorted(got.disqualifiers) == want["disqualifiers"]),
             weight=0.2,
         ),
-        SubScore(name="next_action", value=float(got.next_action == want["next_action"]), weight=0.15),
+        SubScore(
+            name="next_action", value=float(got.next_action == want["next_action"]), weight=0.15
+        ),
         SubScore(
             name="grounded",
-            value=float({"get_lead", "get_company"} <= set(_calls)),
+            value=float({"get_lead", "get_company"} <= set(tools)),
             weight=0.15,
-            info={"tool_calls": list(_calls)},
+            info={"tool_calls": tools},
         ),
     )

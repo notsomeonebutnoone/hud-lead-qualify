@@ -34,11 +34,10 @@ tasks.py:
 
 Same result on 0.6.27 from PyPI and on main at f3d6da3.
 
-Suggested fix: have the example bind a free port instead, e.g. bind a socket to port 0 and serve
-uvicorn on it (`uvicorn.Server(config).serve(sockets=[sock])` with `server.http_app()`), wait for
-`server.started`, then publish `Capability.mcp(url=f"http://127.0.0.1:{port}/mcp")`. That is
-race-free and still works inside a container. A one-line note next to the example that local
-rollouts share a host would also help.
+Suggested fix: pick a free port the way docs/skill.md's MCP example already does (bind a
+socket to port 0, read the port, close it) and publish `http://127.0.0.1:{port}/mcp`, plus one
+sentence noting that local rollouts share a host. With that change, the repro above runs 4 of 4
+with no errors. I have the change ready as a PR once this is labelled actionable.
 
 hud version
 0.6.27 (also reproduced on main, f3d6da3)

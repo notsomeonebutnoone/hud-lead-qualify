@@ -1,0 +1,19 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      HUD_CLI_ANALYTICS_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
+      - run: uvx ruff check .
+      - run: uvx ruff format --check .
+      - run: uv run pytest -q
+      - run: uv run hud eval tasks.py oracle --all --group 3 -y
